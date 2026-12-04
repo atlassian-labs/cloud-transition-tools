@@ -1,6 +1,7 @@
 package com.atlassian.ctt.controller
 
 import com.atlassian.ctt.config.CTTServiceConfig
+import com.atlassian.ctt.config.MissingDcCredentialsException
 import com.atlassian.ctt.data.loader.LoaderStatus
 import com.atlassian.ctt.data.loader.LoaderStatusCode
 import com.atlassian.ctt.data.loader.MigrationMappingLoader
@@ -17,7 +18,7 @@ import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.http.HttpStatus
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -125,6 +126,49 @@ class CTTServiceControllerTest {
                     .header("Authorization", authHeader),
             ).andExpect(status().isInternalServerError)
             .andExpect(status().reason(loaderStatus.message))
+    }
+
+    @Test
+    fun `load without an Authorization header, e g re-reading the CSV mapping file`() {
+        val loader = mockk<MigrationMappingLoader>()
+        val loaderStatus = LoaderStatus(LoaderStatusCode.LOADING, "Loading ID mappings")
+
+        every { cttConfig.migrationMappingLoader(serverURL, "") } returns loader
+        coEvery { cttService.load(loader, true) } returns loaderStatus
+
+        mockMvc
+            .perform(
+                post("/rest/v1/load")
+                    .param("serverBaseURL", serverURL)
+                    .param("reload", "true"),
+            ).andExpect(status().isAccepted)
+            .andExpect(status().reason(loaderStatus.message))
+    }
+
+    @Test
+    fun `load without the DC credentials the loader needs answers 400`() {
+        every { cttConfig.migrationMappingLoader(serverURL, "") } throws
+            MissingDcCredentialsException("The Authorization header with Jira DC credentials is required")
+
+        mockMvc
+            .perform(
+                post("/rest/v1/load")
+                    .param("serverBaseURL", serverURL)
+                    .param("reload", "true"),
+            ).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `load with a server-side setting missing answers 500`() {
+        every { cttConfig.migrationMappingLoader(serverURL, "") } throws
+            IllegalArgumentException("ctt.data.csv.path must be set when ctt.data.loader=csv")
+
+        mockMvc
+            .perform(
+                post("/rest/v1/load")
+                    .param("serverBaseURL", serverURL)
+                    .param("reload", "true"),
+            ).andExpect(status().isInternalServerError)
     }
 
     @Test

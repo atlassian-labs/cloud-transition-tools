@@ -2,18 +2,29 @@
 spring.application.name=cloud-transition-tools
 server.servlet.context-path=/ctt
 
-# Cloud URL - Ensure no trailing slashes
+# Jira Cloud site the data was migrated to. A host name or a URL, e.g. your-site.atlassian.net
+# or https://your-site.atlassian.net. Translated URLs use it, and the edge proxy forwards requests to it.
 ctt.cloudURL = <CLOUD_URL>
 
 # Data loader types.
-# Values: [jcma]
+# Values: [jcma, csv]
+#   jcma - download the mappings from JCMA on the Jira DC with POST /ctt/rest/v1/load
+#   csv  - read the mappings from a CSV file at start-up (offline, no Jira DC needed); see below
 ctt.data.loader = jcma
+
+# Offline mapping file, used when ctt.data.loader = csv. Loaded automatically at start-up.
+# Format: header row "entityType,serverId,cloudId", then one mapping per row (the JCMA id-mappings export).
+#ctt.data.csv.path = /etc/ctt/id-mappings.csv
+# Base URL of the Jira DC the file belongs to. No path, no trailing slash.
+#ctt.data.csv.serverBaseURL = https://jira.example.com
+#ctt.data.csv.loadTimeoutSeconds = 1800
 
 # Data store types.
 # Values: [memory, persistent]
 ctt.data.store = memory
 
 # send Analytics - This determines to send analytics of this application usage to Atlassian
+# Events are sent to the Jira DC, so they are skipped when the mappings come from a CSV file.
 ctt.sendAnalytics = true
 
 # Database access
@@ -24,3 +35,35 @@ spring.datasource.username=<USERNAME>
 spring.datasource.password=<PASSWORD>
 spring.sql.init.schema-locations=classpath:mapping.sql
 spring.sql.init.mode=always
+
+# Edge proxy (optional): accepts Jira DC REST requests, translates IDs and forwards them to ctt.cloudURL.
+# Callers keep their request and change only the base URL:
+#   https://jira.example.com/rest/api/2/issue/10001 -> https://<ctt-host>/ctt/proxy/rest/api/2/issue/10001
+ctt.proxy.enabled = false
+# Base URL of the Jira DC being replaced. Defaults to ctt.data.csv.serverBaseURL; with the jcma loader,
+# set it to the serverBaseURL used with /load.
+#ctt.proxy.serverBaseURL = https://jira.example.com
+# Jira Cloud API base URL the proxy calls. Defaults to ctt.cloudURL.
+# Service accounts (and scoped API tokens) must call Jira through the API gateway, not *.atlassian.net:
+#   ctt.proxy.cloudApiURL = https://api.atlassian.com/ex/jira/<cloudId>   (cloudId: https://<site>/_edge/tenant_info)
+#ctt.proxy.cloudApiURL =
+# A server ID without a mapping fails the request with 422 CTT_UNMAPPED_ID (reject), or is forwarded as is and
+# listed in the X-CTT-Unmapped response header (passthrough).
+#ctt.proxy.unmappedIds = reject
+#ctt.proxy.pathPrefix = /proxy
+#ctt.proxy.connectTimeoutSeconds = 10
+#ctt.proxy.requestTimeoutSeconds = 60
+#ctt.proxy.maxRequestBodyBytes = 10485760
+# Without an API key the proxy refuses to start unless this is true. Use only on trusted networks.
+#ctt.proxy.allowUnauthenticated = false
+
+# Jira Cloud credentials for the proxy. Keep the secret in an environment variable and reference it here;
+# do not write the secret itself in this file. Configure one of:
+#ctt.proxy.cloud.authHeader = ${CTT_CLOUD_AUTH_HEADER}
+#   full header value: "Basic <base64 of email:api-token>" or "Bearer <token>"
+#ctt.proxy.cloud.email = ${CTT_CLOUD_EMAIL}
+#ctt.proxy.cloud.apiToken = ${CTT_CLOUD_API_TOKEN}
+#ctt.proxy.cloud.bearerToken = ${CTT_CLOUD_BEARER_TOKEN}
+# Key callers must send in the X-CTT-Api-Key header.
+#ctt.proxy.apiKey = ${CTT_PROXY_API_KEY}
+# If these properties are not set, CTT reads the environment variables with the names shown above directly.

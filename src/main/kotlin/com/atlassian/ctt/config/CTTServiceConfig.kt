@@ -2,6 +2,7 @@ package com.atlassian.ctt.config
 
 import com.atlassian.ctt.data.loader.MigrationMappingLoader
 import com.atlassian.ctt.data.loader.MigrationScope
+import com.atlassian.ctt.data.loader.csv.CSVMigrationMappingLoader
 import com.atlassian.ctt.data.loader.jcma.JCMAMigrationMappingLoader
 import com.atlassian.ctt.data.store.MigrationStore
 import com.atlassian.ctt.data.store.memory.MemoryMigrationStore
@@ -19,6 +20,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.io.File
+import java.nio.file.Path
 
 @Configuration
 class CTTServiceConfig {
@@ -32,6 +34,10 @@ class CTTServiceConfig {
 
     @Value("\${ctt.data.loader:jcma}")
     internal lateinit var dataLoaderType: String
+
+    // Offline mapping file, used when ctt.data.loader=csv
+    @Value("\${ctt.data.csv.path:}")
+    internal var csvPath: String = ""
 
     @Value("\${ctt.sendAnalytics}")
     internal val sendAnalytics: Boolean = true
@@ -50,8 +56,13 @@ class CTTServiceConfig {
         requireNotNull(cloudURL) { "ctt.cloudURL must be set in application.properties file" }
     }
 
+    // Accepts "your-site.atlassian.net" as well as "https://your-site.atlassian.net/"
     @Bean
-    fun cloudURL(): String = cloudURL!!
+    fun cloudURL(): String =
+        BaseURLs.requireAbsoluteHttpURL(
+            "ctt.cloudURL",
+            requireNotNull(cloudURL) { "ctt.cloudURL must be set in application.properties file" },
+        )
 
     @Bean
     fun migrationStore(repository: MigrationMappingRepository?): MigrationStore =
@@ -69,13 +80,23 @@ class CTTServiceConfig {
         serverURL: String,
         authHeader: String,
     ): MigrationMappingLoader {
-        val migrationScope = MigrationScope(cloudURL!!, serverURL)
+        val migrationScope = MigrationScope(cloudURL(), serverURL)
         return when (dataLoaderType) {
             "jcma" -> {
+                if (authHeader.isBlank()) {
+                    throw MissingDcCredentialsException(
+                        "The Authorization header with Jira DC credentials is required when ctt.data.loader=jcma",
+                    )
+                }
                 if (sendAnalytics) {
                     serverAuth[serverURL] = authHeader
                 }
                 JCMAMigrationMappingLoader(migrationScope, authHeader)
+            }
+            // Re-reads the offline file, e.g. after replacing it following an incremental migration.
+            "csv" -> {
+                require(csvPath.isNotBlank()) { "ctt.data.csv.path must be set when ctt.data.loader=csv" }
+                CSVMigrationMappingLoader(migrationScope, Path.of(csvPath.trim()))
             }
             else -> throw IllegalArgumentException("Unsupported data loader type: $dataLoaderType")
         }
