@@ -38,4 +38,13 @@ class AnalyticsEventServiceTest {
         // Verify
         verify(exactly = 1) { httpRequestService.post(any(), any()) }
     }
+
+    @Test
+    fun `no event is sent when no Jira DC credentials are known, e g mappings loaded from a file`() {
+        every { cttConfig.serverAuth } returns mutableMapOf()
+
+        analyticsEventService.sendAnalyticsEvent("http://localhost", "testAction", mapOf("success" to true))
+
+        verify(exactly = 0) { httpRequestService.post(any(), any()) }
+    }
 }

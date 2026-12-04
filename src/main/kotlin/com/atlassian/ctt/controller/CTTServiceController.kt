@@ -1,8 +1,10 @@
 package com.atlassian.ctt.controller
 
 import com.atlassian.ctt.config.CTTServiceConfig
+import com.atlassian.ctt.config.MissingDcCredentialsException
 import com.atlassian.ctt.data.loader.LoaderStatus
 import com.atlassian.ctt.data.loader.LoaderStatusCode
+import com.atlassian.ctt.data.loader.MigrationMappingLoader
 import com.atlassian.ctt.service.APISanitisationService
 import com.atlassian.ctt.service.AnalyticsEventService
 import com.atlassian.ctt.service.CTTService
@@ -45,13 +47,18 @@ class CTTServiceController(
     fun health(): ResponseEntity<String> = ResponseEntity.ok("OK")
 
     @PostMapping("/load")
-    @Operation(summary = "Load migration mappings", description = "Load migration mappings for a given server URL")
+    @Operation(
+        summary = "Load migration mappings",
+        description =
+            "Load migration mappings for a given server URL. With ctt.data.loader=csv this re-reads the mapping " +
+                "file (reload=true), e.g. after an incremental migration, and no Authorization header is needed.",
+    )
     fun load(
         @RequestParam serverBaseURL: String,
-        @RequestHeader("Authorization") authHeader: String,
+        @RequestHeader("Authorization", required = false) authHeader: String?,
         @RequestParam("reload") reload: Boolean,
     ) {
-        val loader = config.migrationMappingLoader(serverBaseURL, authHeader)
+        val loader = loaderFor(serverBaseURL, authHeader.orEmpty())
         val status: LoaderStatus = ctt.load(loader, reload)
         when (status.code) {
             LoaderStatusCode.LOADING -> {
@@ -67,6 +74,21 @@ class CTTServiceController(
             }
         }
     }
+
+    // No Authorization header for the jcma loader is the caller's error (400). A missing or wrong setting in
+    // application.properties (e.g. no ctt.data.csv.path) is the server's (500), so the caller is not told to retry
+    // a request that cannot succeed until the operator fixes it.
+    private fun loaderFor(
+        serverBaseURL: String,
+        authHeader: String,
+    ): MigrationMappingLoader =
+        try {
+            config.migrationMappingLoader(serverBaseURL, authHeader)
+        } catch (e: MissingDcCredentialsException) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, e.message, e)
+        } catch (e: IllegalArgumentException) {
+            throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, e.message, e)
+        }
 
     @GetMapping("/server-to-cloud")
     @Operation(summary = "Translate server ID to cloud ID", description = "Translate a server ID to a cloud ID")

@@ -53,7 +53,13 @@ class AnalyticsEventService(
         serverBaseURL: String,
         rawEvent: String,
     ) {
-        val authHeader = config.serverAuth.get(serverBaseURL)
+        // Events go to the Jira DC with the credentials passed to /rest/v1/load. Mappings loaded from an
+        // offline file have none, and sending a request without them would fail the translation call.
+        val authHeader = config.serverAuth[serverBaseURL]
+        if (authHeader == null) {
+            logger.debug { "No Jira DC credentials for $serverBaseURL; analytics event not sent" }
+            return
+        }
         val requestUrl = buildHttpUrlFromString("$serverBaseURL$JCMA_EVENT_MAPPING_URL") ?: return
         val headers = mapOf("Authorization" to authHeader)
         val urlWithEvent =
@@ -64,7 +70,7 @@ class AnalyticsEventService(
 
         httpRequestService.post(
             urlWithEvent,
-            headers as Map<String, String>,
+            headers,
         )
     }
 

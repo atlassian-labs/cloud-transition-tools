@@ -29,12 +29,12 @@ class MigrationMappingRepositoryMock : MigrationMappingRepository {
     ): MigrationMapping? =
         data.find { it.serverUrl == serverUrl && it.entityType == entityType && it.cloudId == cloudId }
 
-    override fun <S : MigrationMapping?> save(entity: S & Any): S & Any {
+    override fun <S : MigrationMapping> save(entity: S): S {
         data.add(entity)
         return entity
     }
 
-    override fun <S : MigrationMapping?> saveAll(entities: MutableIterable<S>): MutableIterable<S> {
+    override fun <S : MigrationMapping> saveAll(entities: MutableIterable<S>): MutableIterable<S> {
         TODO("Not yet implemented")
     }
 

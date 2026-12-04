@@ -123,6 +123,7 @@ class CTTService(
         val cloudId =
             dataStore.getCloudId(serverURL, entityType, serverId) ?: run {
                 logger.warn { "Cloud ID not found for $serverURL, $entityType, $serverId" }
+                UnmappedIdTracker.record(entityType, serverId)
                 0
             }
         return MigrationMapping(serverURL, entityType, serverId, cloudId)
